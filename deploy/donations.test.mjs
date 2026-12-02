@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { webcrypto } from "node:crypto";
-import worker, { wallet, assets, decodeMemo, donationsFrom, parseClaim, sync, snapshot } from "./donations.mjs";
+import worker, { wallet, assets, decodeMemo, donationsFrom, parseClaim, sync, priceDonations, snapshot } from "./donations.mjs";
+import { bitcoinDonations, ethereumDonations, chainWallets, syncChain } from "./donation-chains.mjs";
 
 globalThis.crypto ??= webcrypto;
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -27,12 +28,19 @@ const transaction = index => ({
 });
 assert.equal(decodeMemo(memo("Supporter")), "Supporter");
 const claimer = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-assert.deepEqual(parseClaim({ address: ` ${claimer} `, name: " Ada " }), { address: claimer, name: "Ada" });
+assert.deepEqual(parseClaim({ address: ` ${claimer} `, name: " Ada " }), { chain: "solana", address: claimer, name: "Ada" });
 assert.equal(parseClaim({ address: "z".repeat(44), name: "Ada" }), null, "Addresses must decode to 32 bytes.");
 assert.equal(parseClaim({ address: wallet, name: "Ada" }), null);
 assert.equal(parseClaim({ address: claimer, name: "" }), null);
 assert.equal(parseClaim({ address: claimer, name: "x".repeat(41) }), null);
 assert.equal(parseClaim({ address: claimer, name: "a\u202eb" }), null);
+const btcSender = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT";
+const btcOther = "1BitcoinEaterAddressDontSendf59kuE";
+const ethSender = "0x1234567890123456789012345678901234567890";
+assert.deepEqual(parseClaim({ chain: "bitcoin", address: btcSender, name: "Ada" }), { chain: "bitcoin", address: btcSender, name: "Ada" });
+assert.deepEqual(parseClaim({ chain: "ethereum", address: ethSender.toUpperCase().replace("0X", "0x"), name: "Ada" }),
+  { chain: "ethereum", address: ethSender, name: "Ada" });
+assert.equal(parseClaim({ chain: "monero", address: btcSender, name: "Ada" }), null);
 assert.equal(decodeMemo(memo("a\nb")), null);
 assert.equal(decodeMemo({ ...memo("Fake"), programId: sender }), null);
 assert.equal(donationsFrom(transaction(0))[0].amount, 1);
@@ -91,6 +99,22 @@ const db = {
 const originalFetch = globalThis.fetch;
 try {
   execute([{ script: await readFile(new URL("./donations.sql", import.meta.url), "utf8") }]);
+  await db.prepare("UPDATE sync_state SET cursor = ?, caught_up = 1 WHERE id = 1").bind("old-wallet-cursor").run();
+  await db.prepare("INSERT INTO claims (sender, name, created_at) VALUES (?, ?, ?)").bind("existing", "Existing", 1).run();
+  execute([{ script: await readFile(new URL("./donations-multichain.sql", import.meta.url), "utf8") }]);
+  assert.equal((await db.prepare("SELECT cursor FROM sync_state WHERE id = 1").first()).cursor, null, "Old wallet cursors must not be reused.");
+  assert.equal((await db.prepare("SELECT name FROM claims WHERE sender = 'existing'").first()).name, "Existing");
+  await db.prepare("UPDATE sync_state SET cursor = 'new-wallet-cursor' WHERE id = 1").run();
+  execute([{ script: await readFile(new URL("./donations-multichain.sql", import.meta.url), "utf8") }]);
+  assert.equal((await db.prepare("SELECT cursor FROM sync_state WHERE id = 1").first()).cursor, "new-wallet-cursor");
+  await db.prepare("UPDATE sync_state SET cursor = NULL WHERE id = 1").run();
+  if (process.env.LIVE_DONATION_PROVIDERS === "1") {
+    await syncChain(db, "bitcoin");
+    await syncChain(db, "ethereum");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM donation_chain_state WHERE caught_up = 1").first()).n, 2);
+    await db.prepare("DELETE FROM chain_donations").run();
+  }
+  await db.prepare("UPDATE donation_chain_state SET caught_up = 1, updated_at = 1794400000").run();
   const firstPage = Array.from({ length: 100 }, (_, index) => transaction(index));
   const finalPage = [transaction(100)];
   let historyRequests = 0;
@@ -111,6 +135,7 @@ try {
     return Response.json({ prices: [[timestamp * 1000, 100]] });
   };
   await sync({ DB: db, HELIUS_API_KEY: "test-only" });
+  await priceDonations({ DB: db });
   assert.equal(historyRequests, 2, "All history pages are ingested.");
   assert.equal(priceRequests, 1);
   let result = await snapshot(db);
@@ -173,6 +198,80 @@ try {
   await assert.rejects(sync({ DB: db, HELIUS_API_KEY: "test-only" }), /HTTP 429/);
   assert.ok((await snapshot(db)).error);
   assert.equal((await db.prepare("SELECT lease_until FROM sync_state").first()).lease_until, 0);
+  await db.prepare("DELETE FROM donations").run();
+  await db.prepare("UPDATE sync_state SET error = NULL, caught_up = 1").run();
+  const bitcoinTx = (index, inputs = [btcSender]) => ({
+    txid: (index + 1).toString(16).padStart(64, "0"),
+    status: { confirmed: true, block_height: 900, block_time: 1794400000 + index },
+    vin: inputs.map(address => ({ is_coinbase: false, prevout: { scriptpubkey_address: address } })),
+    vout: [{ scriptpubkey_address: chainWallets.bitcoin, value: 100000000 }]
+  });
+  const ethTx = (index, contract = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48") => ({
+    block_number: 900, from: { hash: ethSender }, to: { hash: chainWallets.ethereum },
+    token: { address_hash: contract }, transaction_hash: `0x${(index + 1).toString(16).padStart(64, "0")}`,
+    log_index: index, timestamp: "2026-11-11T12:00:00.000000Z", total: { decimals: "6", value: "5000000" }
+  });
+  assert.equal(bitcoinDonations(bitcoinTx(1, [btcSender, btcOther]), 1000)[0].sender, null);
+  assert.equal(bitcoinDonations(bitcoinTx(1, [chainWallets.bitcoin]), 1000).length, 0);
+  assert.equal(bitcoinDonations(bitcoinTx(1), 899).length, 0);
+  assert.equal(ethereumDonations(ethTx(1, "0x0000000000000000000000000000000000000001"), 1000).length, 0);
+  assert.equal(ethereumDonations(ethTx(1), 899).length, 0);
+  assert.equal(ethereumDonations(ethTx(1, "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c"), 1000)[0].symbol, "EURC");
+  const bitcoinHistory = Array.from({ length: 76 }, (_, index) => bitcoinTx(index, index === 1 ? [btcSender, btcOther] : [btcSender]));
+  let availableBitcoin = bitcoinHistory;
+  globalThis.fetch = async url => {
+    const parsed = new URL(url);
+    if (parsed.hostname === "blockstream.info") {
+      if (parsed.pathname.endsWith("/height")) return new Response("1000");
+      const last = parsed.pathname.split("/").at(-1);
+      const start = availableBitcoin.findIndex(tx => tx.txid === last) + 1;
+      return Response.json(availableBitcoin.slice(start, start + 25));
+    }
+    if (parsed.hostname === "eth.blockscout.com") {
+      if (parsed.pathname.endsWith("/blocks")) return Response.json({
+        items: [{ height: 1000, timestamp: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(), is_pending_update: false }] });
+      if (parsed.searchParams.has("block_number")) return Response.json({
+        items: [ethTx(2, "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c")], next_page_params: null });
+      return Response.json({ items: [ethTx(1), ...Array.from({ length: 49 }, (_, i) =>
+        ethTx(3 + i, "0x0000000000000000000000000000000000000001"))],
+        next_page_params: { block_number: 900, index: 51 } });
+    }
+    const timestamp = Number(parsed.searchParams.get("from")) + 3600;
+    return Response.json({ prices: [[timestamp * 1000, 100]] });
+  };
+  await syncChain(db, "bitcoin");
+  assert.equal((await db.prepare("SELECT caught_up FROM donation_chain_state WHERE chain = 'bitcoin'").first()).caught_up, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'bitcoin'").first()).n, 75);
+  const providerFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("orphaned cursor", { status: 404 });
+  await assert.rejects(syncChain(db, "bitcoin"), /HTTP 404/);
+  assert.equal((await db.prepare("SELECT generation FROM donation_chain_state WHERE chain = 'bitcoin'").first()).generation, null);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'bitcoin'").first()).n, 75,
+    "A failed scan must not delete existing records.");
+  globalThis.fetch = providerFetch;
+  await syncChain(db, "bitcoin");
+  await syncChain(db, "bitcoin");
+  await syncChain(db, "ethereum");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'bitcoin'").first()).n, 76);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'ethereum'").first()).n, 2);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'bitcoin' AND sender IS NULL").first()).n, 1);
+  assert.equal((await post(JSON.stringify({ chain: "ethereum", address: ethSender, name: "Eve" }))).status, 201);
+  assert.equal((await post(JSON.stringify({ chain: "bitcoin", address: btcSender, name: "Bob" }))).status, 201);
+  await priceDonations({ DB: db });
+  await priceDonations({ DB: db });
+  result = await snapshot(db);
+  assert.ok(result.recent.some(entry => entry.chain === "bitcoin"));
+  assert.ok(result.top.some(entry => entry.chain === "bitcoin" && entry.name === "Bob"));
+  assert.ok(result.top.some(entry => entry.chain === "ethereum" && entry.name === "Eve"));
+  availableBitcoin = bitcoinHistory.slice(1);
+  await syncChain(db, "bitcoin");
+  await syncChain(db, "bitcoin");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'bitcoin'").first()).n, 75,
+    "A full rescan removes reorganized or disappeared transactions.");
+  globalThis.fetch = async () => new Response("unavailable", { status: 503 });
+  await assert.rejects(syncChain(db, "ethereum"), /HTTP 503/);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM chain_donations WHERE chain = 'ethereum'").first()).n, 2);
+  assert.equal((await snapshot(db)).complete, false, "Provider failures suppress incomplete rankings.");
   console.log("Donation parsing, name claims, full-history paging, persistence, EUR totals and failure checks passed.");
 } finally {
   globalThis.fetch = originalFetch;

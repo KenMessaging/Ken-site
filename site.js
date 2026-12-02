@@ -98,23 +98,26 @@ if (donationForm) {
     saveName.addEventListener("click", async () => {
       const name = donationName.value.trim();
       const address = donationSender.value.trim();
+      const selectedCrypto = donationForm.elements.namedItem("crypto").value;
+      const chain = selectedCrypto.startsWith("solana-") ? "solana" :
+        selectedCrypto.startsWith("ethereum-") ? "ethereum" : selectedCrypto;
       if (!name || [...name].length > 40 || /[\p{Cc}\p{Cf}]/u.test(name)) {
         nameStatus.textContent = "Enter a name of up to 40 visible characters.";
         return;
       }
-      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) {
-        nameStatus.textContent = "Enter the Solana address you send from.";
+      if (!address || chain === "monero") {
+        nameStatus.textContent = "Enter the address you send from on the selected network.";
         return;
       }
       saveName.disabled = true;
       nameStatus.textContent = "Saving...";
       try {
         const response = await fetch(endpoint, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
-          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address, name }),
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chain, address, name }),
           signal: AbortSignal.timeout(15000) });
         const data = await response.json().catch(() => ({}));
         nameStatus.textContent = response.ok
-          ? "Name saved. It will appear next to donations from this address."
+          ? "Name saved. It can appear when this sending address is identifiable."
           : typeof data.error === "string" ? data.error : "Could not save the name. Please try again later.";
       } catch {
         nameStatus.textContent = "Could not save the name. Please try again later.";
@@ -158,6 +161,10 @@ if (donationForm) {
       : `${new Intl.NumberFormat("en", { style: "currency", currency: "EUR" }).format(amount)} once`;
     document.querySelector("#summary-method").textContent = currencies[donationForm.elements.namedItem("crypto").value];
     const selected = wallets[donationForm.elements.namedItem("crypto").value];
+    const cryptoType = donationForm.elements.namedItem("crypto").value;
+    document.querySelector("#donation-name-section").hidden = cryptoType === "monero";
+    document.querySelector("#donation-memo-section").hidden = !cryptoType.startsWith("solana-");
+    nameStatus.textContent = "";
     document.querySelector("#sol-address").textContent = selected.address;
     document.querySelector("#wallet-help").textContent = selected.help;
     document.querySelector("#network-warning").textContent = selected.network;
@@ -183,8 +190,13 @@ if (activity) {
   const recent = document.querySelector("#recent-donations");
   const top = document.querySelector("#top-donors");
   const euro = value => new Intl.NumberFormat("en", { style: "currency", currency: "EUR" }).format(value / 1e6);
-  const validDonor = donor => typeof donor.sender === "string" &&
-    /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(donor.sender) &&
+  const validSender = donor => donor.chain === "solana"
+    ? typeof donor.sender === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(donor.sender)
+    : donor.chain === "ethereum"
+      ? typeof donor.sender === "string" && /^0x[0-9a-f]{40}$/.test(donor.sender)
+      : donor.chain === "bitcoin" && (donor.sender === null || (typeof donor.sender === "string" &&
+        /^(?:[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[ac-hj-np-z02-9]{11,71})$/.test(donor.sender)));
+  const validDonor = donor => validSender(donor) &&
     (donor.name === null || (typeof donor.name === "string" && [...donor.name].length <= 40)) &&
     (donor.eur_micros === null || (Number.isSafeInteger(donor.eur_micros) && donor.eur_micros >= 0));
   const render = (list, donors, latest) => {
@@ -192,13 +204,14 @@ if (activity) {
     for (const donor of donors) {
       const item = document.createElement("li");
       const identity = document.createElement("strong");
-      identity.textContent = donor.name || donor.sender;
+      identity.textContent = `${donor.name || donor.sender || "Anonymous"} · ${donor.chain}`;
       const value = document.createElement("span");
       value.textContent = latest
         ? `${donor.amount.toLocaleString("en", { maximumFractionDigits: 9 })} ${donor.symbol} · ${donor.eur_micros === null ? "EUR estimate pending" : `≈ ${euro(donor.eur_micros)}`}`
         : `≈ ${euro(donor.eur_micros)}`;
       const link = document.createElement("a");
-      link.href = `https://explorer.solana.com/${latest ? "tx" : "address"}/${encodeURIComponent(latest ? donor.signature : donor.sender)}`;
+      const explorers = { solana: "https://explorer.solana.com/", bitcoin: "https://blockstream.info/", ethereum: "https://etherscan.io/" };
+      link.href = `${explorers[donor.chain]}${latest ? "tx" : "address"}/${encodeURIComponent(latest ? donor.signature : donor.sender)}`;
       link.textContent = latest ? `View transfer · ${new Date(donor.timestamp * 1000).toLocaleString()}` : "View sending address";
       link.rel = "noreferrer";
       item.append(identity, value, link);
@@ -218,10 +231,15 @@ if (activity) {
           typeof data.complete !== "boolean" || !Number.isSafeInteger(data.pendingPrices) || data.pendingPrices < 0 ||
           (data.updatedAt !== null && (!Number.isSafeInteger(data.updatedAt) || data.updatedAt <= 0)) ||
           (data.error !== null && typeof data.error !== "string") ||
-          !data.recent.every(donor => validDonor(donor) && ["SOL", "USDC", "EURC"].includes(donor.symbol) &&
+          !Array.isArray(data.chains) || data.chains.length !== 3 ||
+          !data.recent.every(donor => validDonor(donor) &&
+            (donor.chain === "solana" ? ["SOL", "USDC", "EURC"].includes(donor.symbol) :
+              donor.chain === "bitcoin" ? donor.symbol === "BTC" : ["USDC", "EURC"].includes(donor.symbol)) &&
             Number.isFinite(donor.amount) && donor.amount > 0 && Number.isSafeInteger(donor.timestamp) &&
-            donor.timestamp > 0 && /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(donor.signature)) ||
-          !data.top.every(donor => validDonor(donor) && donor.eur_micros !== null)) {
+            donor.timestamp > 0 && (donor.chain === "solana"
+              ? /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(donor.signature)
+              : donor.chain === "bitcoin" ? /^[0-9a-f]{64}$/.test(donor.signature) : /^0x[0-9a-f]{64}$/.test(donor.signature))) ||
+          !data.top.every(donor => validDonor(donor) && donor.sender !== null && donor.eur_micros !== null)) {
         throw new Error("Invalid donation summary");
       }
       render(recent, data.recent, true);
@@ -232,7 +250,7 @@ if (activity) {
       status.textContent = data.error || stale
         ? `Donation activity is delayed or not yet available.${updated} Please check again later.`
         : !data.complete
-          ? `History or EUR pricing is still loading. The all-time ranking will appear when complete.${updated}`
+          ? `History or EUR pricing is still loading. The ranking will appear when complete.${updated}`
           : data.recent.length === 0
             ? `No supported direct donations found yet.${updated}`
             : `Showing the latest indexed donations.${updated}`;
