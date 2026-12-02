@@ -1,4 +1,4 @@
-export const wallet = "3RKLeCUEsNkCR3kb5jEFCUy4ccQqXj7axXN7xkZRPPZ6";
+export const wallet = "DgJaATgLHHX9joG2mdwj2qthT4yxN49DXKCqBoKhFLDU";
 export const assets = {
   SOL: { coin: "solana", decimals: 9 },
   USDC: { coin: "usd-coin", decimals: 6, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },

@@ -58,7 +58,7 @@ if (copySolAddress) {
     const status = document.querySelector("#sol-copy-status");
     try {
       await navigator.clipboard.writeText(address);
-      status.textContent = "Wallet address copied. Send SOL, USDC or EURC on the Solana network only.";
+      status.textContent = "Wallet address copied. Check the network shown before sending.";
     } catch {
       status.textContent = "Could not copy the address. Select and copy the wallet address above manually.";
     }
@@ -128,7 +128,20 @@ if (donationForm) {
   const currencies = {
     "solana-sol": "SOL on Solana",
     "solana-usdc": "USDC on Solana",
-    "solana-eurc": "EURC on Solana"
+    "solana-eurc": "EURC on Solana",
+    "bitcoin": "BTC on Bitcoin",
+    "ethereum-usdc": "USDC on Ethereum",
+    "ethereum-eurc": "EURC on Ethereum",
+    "monero": "XMR on Monero"
+  };
+  const wallets = {
+    "solana-sol": { address: "DgJaATgLHHX9joG2mdwj2qthT4yxN49DXKCqBoKhFLDU", network: "Solana network only.", help: "Send SOL, USDC or EURC on Solana using this address." },
+    "solana-usdc": { address: "DgJaATgLHHX9joG2mdwj2qthT4yxN49DXKCqBoKhFLDU", network: "Solana network only.", help: "Send USDC on Solana using this address." },
+    "solana-eurc": { address: "DgJaATgLHHX9joG2mdwj2qthT4yxN49DXKCqBoKhFLDU", network: "Solana network only.", help: "Send EURC on Solana using this address." },
+    "bitcoin": { address: "bc1qnlxrpsm4hrfhs2yjdrslq5y77upgjxggjljvau", network: "Bitcoin native SegWit only.", help: "Send BTC only to this native SegWit address." },
+    "ethereum-usdc": { address: "0x4309A1d51D717Cb8914e6c8BF6De33608dD6015C", network: "Ethereum network only.", help: "Send USDC on Ethereum using this address." },
+    "ethereum-eurc": { address: "0x4309A1d51D717Cb8914e6c8BF6De33608dD6015C", network: "Ethereum network only.", help: "Send EURC on Ethereum using this address." },
+    "monero": { address: "48KpWNayYomacCk5vmH9WrZx9dbnsw5mQEf1QJbQ2N3Fe9WuDPCAEZV2n8P96aTDSk9DsyEntQmi87TNaXq8KN8vHuRHFZe", network: "Monero network only.", help: "Send XMR on the Monero network using this address." }
   };
   const renderDonation = () => {
     const custom = donationForm.elements.namedItem("amount").value === "custom";
@@ -144,6 +157,10 @@ if (donationForm) {
       ? "Choose an amount"
       : `${new Intl.NumberFormat("en", { style: "currency", currency: "EUR" }).format(amount)} once`;
     document.querySelector("#summary-method").textContent = currencies[donationForm.elements.namedItem("crypto").value];
+    const selected = wallets[donationForm.elements.namedItem("crypto").value];
+    document.querySelector("#sol-address").textContent = selected.address;
+    document.querySelector("#wallet-help").textContent = selected.help;
+    document.querySelector("#network-warning").textContent = selected.network;
     document.querySelector("#summary-detail").textContent = "Send any quantity you choose in your wallet. The euro amount is a guide, not a quote. No automatic conversion or charge.";
     checkButton.textContent = "View donation address";
     checkButton.disabled = false;
@@ -155,7 +172,8 @@ if (donationForm) {
   donationForm.addEventListener("submit", event => {
     event.preventDefault();
     document.querySelector("#sol-address").scrollIntoView({ block: "center" });
-    status.textContent = "Send SOL, USDC or EURC on Solana to the address shown. Choose the quantity in your wallet; this page does not submit a transfer.";
+    const selected = wallets[donationForm.elements.namedItem("crypto").value];
+    status.textContent = `Send ${currencies[donationForm.elements.namedItem("crypto").value]} to the address shown. Choose the quantity in your wallet; this page does not submit a transfer.`;
   });
   renderDonation();
 }
@@ -235,9 +253,11 @@ if (preview) {
   };
   const methods = { card: "Card (preview)", bank: "Bank (preview)", crypto: "Crypto (preview)" };
   const cryptocurrencies = {
+    "solana-sol": "SOL on Solana",
     "solana-usdc": "USDC on Solana",
     "solana-eurc": "EURC on Solana",
     "ethereum-usdc": "USDC on Ethereum",
+    "ethereum-eurc": "EURC on Ethereum",
     monero: "Monero (XMR)",
     bitcoin: "Bitcoin (BTC)"
   };
@@ -253,9 +273,11 @@ if (preview) {
   const estimateStatus = document.querySelector("#estimate-status");
   const refreshEstimate = document.querySelector("#refresh-estimate");
   const coins = {
+    "solana-sol": { id: "solana", symbol: "SOL", digits: 9 },
     "solana-usdc": { id: "usd-coin", symbol: "USDC", digits: 6 },
     "solana-eurc": { id: "euro-coin", symbol: "EURC", digits: 6 },
     "ethereum-usdc": { id: "usd-coin", symbol: "USDC", digits: 6 },
+    "ethereum-eurc": { id: "euro-coin", symbol: "EURC", digits: 6 },
     monero: { id: "monero", symbol: "XMR", digits: 12 },
     bitcoin: { id: "bitcoin", symbol: "BTC", digits: 8 }
   };
