@@ -18,6 +18,10 @@ function base58(bytes) {
 }
 const sender = "4".repeat(44);
 const otherSender = "5".repeat(44);
+const marketResponse = (prices = {}, time = new Date()) => Response.json({
+  data: { currency: "EUR", rates: Object.fromEntries(Object.entries({ BTC: 100, SOL: 100, USDC: 100, EURC: 10000, ...prices })
+    .map(([symbol, price]) => [symbol, price === 0 ? "0" : String(1 / price)])) }
+}, { headers: { Date: time.toUTCString() } });
 const memo = name => ({ programId: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
   data: base58(Buffer.from(`Ken donation: ${name}`)) });
 const transaction = index => ({
@@ -150,12 +154,12 @@ try {
     }
     priceRequests++;
     assert.match(options.headers["User-Agent"], /^Ken-Donations\//);
-    return Response.json({ price: "100", time: new Date().toISOString() });
+    return marketResponse();
   };
   await sync({ DB: db, HELIUS_API_KEY: "test-only" });
   await priceDonations({ DB: db });
   assert.equal(historyRequests, 2, "All history pages are ingested.");
-  assert.equal(priceRequests, 4);
+  assert.equal(priceRequests, 1);
   let result = await snapshot(db);
   assert.equal(result.complete, true);
   assert.equal(result.recent.length, 10);
@@ -258,7 +262,7 @@ try {
       return Response.json({ status: "1", result: [ethTx(1), ...Array.from({ length: 99 }, (_, i) =>
         ethTx(3 + i, "0x0000000000000000000000000000000000000001"))] });
     }
-    return Response.json({ price: "100", time: new Date().toISOString() });
+    return marketResponse();
   };
   await syncChain(db, "bitcoin");
   assert.equal((await db.prepare("SELECT caught_up FROM donation_chain_state WHERE chain = 'bitcoin'").first()).caught_up, 0);
@@ -285,9 +289,9 @@ try {
   assert.ok(result.top.some(entry => entry.chain === "bitcoin" && entry.name === "Bob"));
   assert.ok(result.top.some(entry => entry.chain === "ethereum" && entry.name === "Eve"));
   const eurcRate = await db.prepare("SELECT eur FROM current_rates WHERE symbol = 'EURC'").first();
-  assert.equal(eurcRate.eur, 10000, "EURC uses the product of its USDC and USDC/EUR current prices.");
+  assert.equal(eurcRate.eur, 10000, "EURC uses the current EUR exchange rate.");
   const oldRates = (await db.prepare("SELECT * FROM current_rates ORDER BY symbol").all()).results;
-  globalThis.fetch = async () => Response.json({ price: "0", time: new Date().toISOString() });
+  globalThis.fetch = async () => marketResponse({ BTC: 0 });
   await assert.rejects(priceDonations({ DB: db }), /Current market pricing is unavailable/);
   assert.deepEqual((await db.prepare("SELECT * FROM current_rates ORDER BY symbol").all()).results, oldRates,
     "Invalid quotes cannot replace a valid price set.");
@@ -299,7 +303,7 @@ try {
   result = await snapshot(db);
   assert.equal(result.complete, false, "Stale prices cannot produce a current leaderboard.");
   assert.equal(result.recent.find(entry => entry.chain === "bitcoin").eur_micros, null);
-  globalThis.fetch = async () => Response.json({ price: "100", time: new Date(Date.now() - 901000).toISOString() });
+  globalThis.fetch = async () => marketResponse({}, new Date(Date.now() - 901000));
   await assert.rejects(priceDonations({ DB: db }), /stale/);
   globalThis.fetch = providerFetch;
   await priceDonations({ DB: db });
@@ -307,9 +311,7 @@ try {
   result = await snapshot(db);
   assert.equal(result.top[0].chain, "ethereum");
   const btcBefore = result.recent.find(entry => entry.chain === "bitcoin").eur_micros;
-  globalThis.fetch = async url => Response.json({
-    price: new URL(url).pathname.includes("BTC-EUR") ? "10000" : "100", time: new Date().toISOString()
-  });
+  globalThis.fetch = async () => marketResponse({ BTC: 10000 });
   await priceDonations({ DB: db });
   result = await snapshot(db);
   assert.equal(result.top[0].chain, "bitcoin", "A 100x increase moves earlier small BTC donations above other donors.");

@@ -167,22 +167,23 @@ export async function sync(env) {
 export async function priceDonations(env) {
   try {
     const now = Math.floor(Date.now() / 1000);
-    const quotes = await Promise.all(["BTC-EUR", "SOL-EUR", "USDC-EUR", "EURC-USDC"].map(async pair => {
-      const data = await json(`https://api.exchange.coinbase.com/products/${pair}/ticker?_=${now}`,
-        { "User-Agent": "Ken-Donations/1.0 (+https://kenmessaging.app/donate.html)" });
-      const price = typeof data.price === "string" && /^[0-9]+(?:\.[0-9]+)?$/.test(data.price) ? Number(data.price) : NaN;
-      const timestamp = typeof data.time === "string" ? Math.floor(Date.parse(data.time) / 1000) : NaN;
-      if (!Number.isFinite(price) || price <= 0 || price > 1e8 || !Number.isSafeInteger(timestamp) ||
-          timestamp < now - 900 || timestamp > now + 60) throw new Error("Current market pricing is unavailable or stale.");
-      return { price, timestamp };
-    }));
-    const rates = [
-      ["BTC", quotes[0].price, quotes[0].timestamp],
-      ["SOL", quotes[1].price, quotes[1].timestamp],
-      ["USDC", quotes[2].price, quotes[2].timestamp],
-      ["EURC", quotes[3].price * quotes[2].price, Math.min(quotes[3].timestamp, quotes[2].timestamp)]
-    ];
-    const statements = rates.map(([symbol, eur, timestamp]) => env.DB.prepare(
+    const response = await fetch("https://api.coinbase.com/v2/exchange-rates?currency=EUR", {
+      headers: { "User-Agent": "Ken-Donations/1.0 (+https://kenmessaging.app/donate.html)" },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error(`Donation provider returned HTTP ${response.status}.`);
+    const timestamp = Math.floor(Date.parse(response.headers.get("Date") ?? "") / 1000);
+    const data = await response.json();
+    if (data?.data?.currency !== "EUR" || !Number.isSafeInteger(timestamp) ||
+        timestamp < now - 900 || timestamp > now + 60) throw new Error("Current market pricing is unavailable or stale.");
+    const rates = ["BTC", "SOL", "USDC", "EURC"].map(symbol => {
+      const value = data.data.rates?.[symbol];
+      const unitsPerEuro = typeof value === "string" && /^[0-9]+(?:\.[0-9]+)?$/.test(value) ? Number(value) : NaN;
+      const eur = 1 / unitsPerEuro;
+      if (!Number.isFinite(eur) || eur <= 0 || eur > 1e8) throw new Error("Current market pricing is unavailable.");
+      return { symbol, eur };
+    });
+    const statements = rates.map(({ symbol, eur }) => env.DB.prepare(
       `INSERT INTO current_rates (symbol, eur, quoted_at, updated_at) VALUES (?, ?, ?, ?)
        ON CONFLICT (symbol) DO UPDATE SET eur = excluded.eur, quoted_at = excluded.quoted_at, updated_at = excluded.updated_at
        WHERE excluded.updated_at >= current_rates.updated_at`
