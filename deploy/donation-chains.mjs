@@ -6,6 +6,9 @@ export const ethereumTokens = {
   "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": "USDC",
   "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c": "EURC"
 };
+const ethereumApi = "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api";
+const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const ethereumRecipientTopic = `0x${"0".repeat(24)}${chainWallets.ethereum.slice(2)}`;
 
 const hash = /^[0-9a-f]{64}$/;
 const ethAddress = /^0x[0-9a-f]{40}$/;
@@ -40,28 +43,33 @@ export function bitcoinDonations(transaction, maxHeight) {
 }
 
 export function ethereumDonations(transfer, maxHeight) {
-  if (!transfer || !Number.isSafeInteger(transfer.block_number) || transfer.block_number <= 0) {
+  const hexInteger = value => typeof value === "string" && /^0x[0-9a-f]+$/i.test(value) ? Number(value) : NaN;
+  const height = hexInteger(transfer?.blockNumber);
+  if (!Number.isSafeInteger(height) || height <= 0) {
     throw new Error("Invalid Ethereum transfer.");
   }
-  const contract = transfer.token?.address_hash?.toLowerCase();
+  const contract = transfer.address?.toLowerCase();
   if (!ethAddress.test(contract ?? "")) throw new Error("Invalid Ethereum token.");
   const symbol = ethereumTokens[contract];
-  if (!symbol || transfer.block_number > maxHeight) return [];
-  const recipient = transfer.to?.hash?.toLowerCase();
-  if (!ethAddress.test(recipient ?? "")) throw new Error("Invalid Ethereum recipient.");
-  if (recipient !== chainWallets.ethereum) return [];
-  const sender = transfer.from?.hash?.toLowerCase();
-  const signature = transfer.transaction_hash?.toLowerCase();
-  const timestamp = Date.parse(transfer.timestamp) / 1000;
-  if (!ethAddress.test(sender ?? "") || !/^0x[0-9a-f]{64}$/.test(signature ?? "") ||
-      !Number.isSafeInteger(transfer.log_index) || transfer.log_index < 0 ||
-      transfer.total?.decimals !== "6" || !/^[0-9]+$/.test(transfer.total?.value ?? "")) {
+  if (!symbol || height > maxHeight) return [];
+  const topics = transfer.topics;
+  if (!Array.isArray(topics) || topics.length !== 3 ||
+      typeof topics[0] !== "string" || topics[0].toLowerCase() !== transferTopic ||
+      typeof topics[1] !== "string" || !/^0x0{24}[0-9a-f]{40}$/i.test(topics[1]) ||
+      typeof topics[2] !== "string" || !/^0x0{24}[0-9a-f]{40}$/i.test(topics[2])) {
     throw new Error("Invalid Ethereum transfer.");
   }
+  if (topics[2].toLowerCase() !== ethereumRecipientTopic) return [];
+  const sender = `0x${topics[1].slice(-40).toLowerCase()}`;
+  const signature = transfer.transactionHash?.toLowerCase();
+  const timestamp = hexInteger(transfer.timeStamp);
+  const index = hexInteger(transfer.logIndex);
+  const units = hexInteger(transfer.data);
+  if (!/^0x[0-9a-f]{64}$/.test(signature ?? "") || !Number.isSafeInteger(index) || index < 0 ||
+      !Number.isSafeInteger(units) || units < 0) throw new Error("Invalid Ethereum transfer.");
   if (sender === chainWallets.ethereum || sender === "0x0000000000000000000000000000000000000000") return [];
-  const units = Number(transfer.total.value);
   if (units === 0) return [];
-  return [donation(signature, String(transfer.log_index), sender, symbol, units, 6, timestamp)];
+  return [donation(signature, String(index), sender, symbol, units, 6, timestamp)];
 }
 
 async function get(url, asText = false) {
@@ -77,10 +85,8 @@ async function get(url, asText = false) {
 function ethereumCursor(cursor) {
   if (cursor === null) return null;
   if (!cursor || typeof cursor !== "object" || Array.isArray(cursor) ||
-      !Number.isSafeInteger(cursor.block_number) || !Number.isSafeInteger(cursor.index) ||
-      Object.keys(cursor).some(key =>
-        !["block_number", "index", "items_count"].includes(key) ||
-        !Number.isSafeInteger(cursor[key]) || cursor[key] < 0)) {
+      !["USDC", "EURC"].includes(cursor.token) || !Number.isSafeInteger(cursor.page) ||
+      cursor.page < 1 || Object.keys(cursor).some(key => !["token", "page"].includes(key))) {
     throw new Error("Invalid Ethereum history cursor.");
   }
   return JSON.stringify(cursor);
@@ -92,17 +98,18 @@ async function startScan(chain) {
     if (!Number.isSafeInteger(tip) || tip < 6) throw new Error("Invalid Bitcoin chain height.");
     return tip - 5;
   }
-  const blocks = await get("https://eth.blockscout.com/api/v2/blocks?type=block");
-  const tip = blocks?.items?.[0];
-  const timestamp = Date.parse(tip?.timestamp) / 1000;
-  if (!Number.isSafeInteger(tip?.height) || tip.height < 64 || !Number.isSafeInteger(timestamp) ||
-      Math.abs(Date.now() / 1000 - timestamp) > 900 || tip.is_pending_update !== false) {
-    throw new Error("Ethereum chain height is unavailable or stale.");
+  const result = await get(`${ethereumApi}?module=proxy&action=eth_getBlockByNumber&tag=latest&boolean=false&_=${Date.now()}`);
+  const tip = result?.result;
+  const height = typeof tip?.number === "string" && /^0x[0-9a-f]+$/i.test(tip.number) ? Number(tip.number) : NaN;
+  const timestamp = typeof tip?.timestamp === "string" && /^0x[0-9a-f]+$/i.test(tip.timestamp) ? Number(tip.timestamp) : NaN;
+  if (!Number.isSafeInteger(height) || height < 64 || !Number.isSafeInteger(timestamp)) {
+    throw new Error("Invalid Ethereum chain height.");
   }
-  return tip.height - 63;
+  if (Math.abs(Date.now() / 1000 - timestamp) > 900) throw new Error("Ethereum chain height is stale.");
+  return height - 63;
 }
 
-async function historyPage(chain, cursor) {
+async function historyPage(chain, cursor, maxHeight) {
   if (chain === "bitcoin") {
     if (cursor !== null && !hash.test(cursor)) throw new Error("Invalid Bitcoin history cursor.");
     const transactions = await get(`https://blockstream.info/api/address/${chainWallets.bitcoin}/txs/chain${cursor ? `/${cursor}` : ""}`);
@@ -111,18 +118,23 @@ async function historyPage(chain, cursor) {
     if (next !== null && !hash.test(next)) throw new Error("Invalid Bitcoin history cursor.");
     return { items: transactions, next };
   }
-  const url = new URL(`https://eth.blockscout.com/api/v2/addresses/${chainWallets.ethereum}/token-transfers`);
-  url.searchParams.set("type", "ERC-20");
+  let position = { token: "USDC", page: 1 };
   if (cursor) {
-    const params = JSON.parse(cursor);
-    if (ethereumCursor(params) !== cursor) throw new Error("Invalid Ethereum history cursor.");
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+    position = JSON.parse(cursor);
+    if (ethereumCursor(position) !== cursor) throw new Error("Invalid Ethereum history cursor.");
   }
+  const tokenAddress = Object.keys(ethereumTokens).find(address => ethereumTokens[address] === position.token);
+  const url = new URL(ethereumApi);
+  url.search = new URLSearchParams({ module: "logs", action: "getLogs", fromBlock: "0", toBlock: String(maxHeight),
+    address: tokenAddress, topic0: transferTopic, topic2: ethereumRecipientTopic, topic0_2_opr: "and",
+    page: String(position.page), offset: "100" }).toString();
   const page = await get(url);
-  if (!page || !Array.isArray(page.items) || page.items.length > 50) throw new Error("Invalid Ethereum history.");
-  const next = ethereumCursor(page.next_page_params);
-  if (next !== null && page.items.length === 0) throw new Error("Invalid Ethereum history.");
-  return { items: page.items, next };
+  if (page?.status !== "1" || !Array.isArray(page.result) || page.result.length > 100) {
+    throw new Error("Invalid Ethereum history.");
+  }
+  const next = page.result.length === 100 ? { token: position.token, page: position.page + 1 } :
+    position.token === "USDC" ? { token: "EURC", page: 1 } : null;
+  return { items: page.result, next: ethereumCursor(next) };
 }
 
 export async function syncChain(db, chain) {
@@ -149,7 +161,7 @@ export async function syncChain(db, chain) {
       ).bind(state.generation, height, now, chain, lease).run();
     }
     for (let pageNumber = 0; pageNumber < 3; pageNumber++) {
-      const page = await historyPage(chain, state.cursor);
+      const page = await historyPage(chain, state.cursor, state.max_height);
       if (page.next !== null && page.next === state.cursor) throw new Error("Blockchain history cursor did not advance.");
       const statements = [];
       for (const item of page.items) {
@@ -182,12 +194,17 @@ export async function syncChain(db, chain) {
       if (page.next === null) break;
     }
   } catch (error) {
+    const knownErrors = new Set(["Invalid Ethereum chain height.", "Ethereum chain height is stale.",
+      "Invalid Ethereum history.", "Invalid Ethereum transfer."]);
+    const detail = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599
+      ? `Donation provider returned HTTP ${error.status}.`
+      : knownErrors.has(error?.message) ? error.message : "Donation indexing is delayed. Please try again later.";
     await db.prepare(
       `UPDATE donation_chain_state SET caught_up = 0, error = ?,
        cursor = CASE WHEN ? = 404 THEN NULL ELSE cursor END,
        generation = CASE WHEN ? = 404 THEN NULL ELSE generation END
        WHERE chain = ? AND lease = ?`
-    ).bind("Donation indexing is delayed. Please try again later.", error?.status ?? null, error?.status ?? null, chain, lease).run();
+    ).bind(detail, error?.status ?? null, error?.status ?? null, chain, lease).run();
     throw error;
   } finally {
     await db.prepare("UPDATE donation_chain_state SET lease_until = 0 WHERE chain = ? AND lease = ?").bind(chain, lease).run();

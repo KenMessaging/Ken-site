@@ -207,9 +207,11 @@ try {
     vout: [{ scriptpubkey_address: chainWallets.bitcoin, value: 100000000 }]
   });
   const ethTx = (index, contract = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48") => ({
-    block_number: 900, from: { hash: ethSender }, to: { hash: chainWallets.ethereum },
-    token: { address_hash: contract }, transaction_hash: `0x${(index + 1).toString(16).padStart(64, "0")}`,
-    log_index: index, timestamp: "2026-11-11T12:00:00.000000Z", total: { decimals: "6", value: "5000000" }
+    blockNumber: "0x384", address: contract,
+    topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      `0x${"0".repeat(24)}${ethSender.slice(2)}`, `0x${"0".repeat(24)}${chainWallets.ethereum.slice(2)}`],
+    transactionHash: `0x${(index + 1).toString(16).padStart(64, "0")}`,
+    logIndex: `0x${index.toString(16)}`, timeStamp: "0x6af46d00", data: "0x4c4b40"
   });
   assert.equal(bitcoinDonations(bitcoinTx(1, [btcSender, btcOther]), 1000)[0].sender, null);
   assert.equal(bitcoinDonations(bitcoinTx(1, [chainWallets.bitcoin]), 1000).length, 0);
@@ -227,14 +229,16 @@ try {
       const start = availableBitcoin.findIndex(tx => tx.txid === last) + 1;
       return Response.json(availableBitcoin.slice(start, start + 25));
     }
-    if (parsed.hostname === "eth.blockscout.com") {
-      if (parsed.pathname.endsWith("/blocks")) return Response.json({
-        items: [{ height: 1000, timestamp: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(), is_pending_update: false }] });
-      if (parsed.searchParams.has("block_number")) return Response.json({
-        items: [ethTx(2, "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c")], next_page_params: null });
-      return Response.json({ items: [ethTx(1), ...Array.from({ length: 49 }, (_, i) =>
-        ethTx(3 + i, "0x0000000000000000000000000000000000000001"))],
-        next_page_params: { block_number: 900, index: 51 } });
+    if (parsed.hostname === "api.routescan.io") {
+      if (parsed.searchParams.get("module") === "proxy") return Response.json({
+        result: { number: "0x3e8", timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}` } });
+      assert.equal(parsed.searchParams.get("toBlock"), "937");
+      if (parsed.searchParams.get("address") === "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c") {
+        return Response.json({ status: "1", result: [ethTx(2, "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c")] });
+      }
+      if (parsed.searchParams.get("page") === "2") return Response.json({ status: "1", result: [] });
+      return Response.json({ status: "1", result: [ethTx(1), ...Array.from({ length: 99 }, (_, i) =>
+        ethTx(3 + i, "0x0000000000000000000000000000000000000001"))] });
     }
     const timestamp = Number(parsed.searchParams.get("from")) + 3600;
     return Response.json({ prices: [[timestamp * 1000, 100]] });
