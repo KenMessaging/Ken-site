@@ -102,6 +102,7 @@ try {
   await db.prepare("UPDATE sync_state SET cursor = ?, caught_up = 1 WHERE id = 1").bind("old-wallet-cursor").run();
   await db.prepare("INSERT INTO claims (sender, name, created_at) VALUES (?, ?, ?)").bind("existing", "Existing", 1).run();
   execute([{ script: await readFile(new URL("./donations-multichain.sql", import.meta.url), "utf8") }]);
+  execute([{ script: await readFile(new URL("./donations-current-prices.sql", import.meta.url), "utf8") }]);
   assert.equal((await db.prepare("SELECT cursor FROM sync_state WHERE id = 1").first()).cursor, null, "Old wallet cursors must not be reused.");
   assert.equal((await db.prepare("SELECT name FROM claims WHERE sender = 'existing'").first()).name, "Existing");
   await db.prepare("UPDATE sync_state SET cursor = 'new-wallet-cursor' WHERE id = 1").run();
@@ -124,13 +125,12 @@ try {
       VALUES ('test', '0', 'sender', 'SOL', 1, ?, ?)`).bind(timestamp, hour).run();
     await priceDonations({ DB: db });
     await priceDonations({ DB: db });
-    assert.equal((await db.prepare(`SELECT
-      (SELECT COUNT(*) FROM chain_donations WHERE eur_micros IS NULL) +
-      (SELECT COUNT(*) FROM donations WHERE eur_micros IS NULL) AS n`).first()).n, 0,
-    "Live market data prices all supported assets.");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM current_rates WHERE eur > 0").first()).n, 4,
+      "Live market data prices all supported assets.");
     await db.prepare("DELETE FROM chain_donations").run();
     await db.prepare("DELETE FROM donations").run();
     await db.prepare("DELETE FROM rates").run();
+    await db.prepare("DELETE FROM current_rates").run();
   }
   await db.prepare("UPDATE donation_chain_state SET caught_up = 1, updated_at = 1794400000").run();
   const firstPage = Array.from({ length: 100 }, (_, index) => transaction(index));
@@ -149,13 +149,12 @@ try {
         after === finalPage.at(-1).signature ? [] : firstPage);
     }
     priceRequests++;
-    const timestamp = Date.parse(parsed.searchParams.get("start")) / 1000;
-    return Response.json([[timestamp, 99, 101, 100, 100, 10]]);
+    return Response.json({ price: "100", time: new Date().toISOString() });
   };
   await sync({ DB: db, HELIUS_API_KEY: "test-only" });
   await priceDonations({ DB: db });
   assert.equal(historyRequests, 2, "All history pages are ingested.");
-  assert.equal(priceRequests, 1);
+  assert.equal(priceRequests, 4);
   let result = await snapshot(db);
   assert.equal(result.complete, true);
   assert.equal(result.recent.length, 10);
@@ -178,7 +177,7 @@ try {
   assert.equal(result.recent.length, 10);
   assert.equal(result.top.length, 3);
   assert.deepEqual(result.top.map(donor => donor.eur_micros), [10100e6, 500e6, 400e6]);
-  await db.prepare("UPDATE donations SET eur_micros = NULL WHERE signature = ?").bind(finalPage[0].signature).run();
+  await db.prepare("DELETE FROM current_rates WHERE symbol = 'SOL'").run();
   result = await snapshot(db);
   assert.equal(result.complete, false);
   assert.equal(result.top.length, 0, "Never label a partial priced history as all-time.");
@@ -204,7 +203,7 @@ try {
   await db.prepare(
     "INSERT INTO donations (signature, transfer_index, sender, name, symbol, amount, timestamp, rate_hour, eur_micros) VALUES (?, ?, ?, NULL, 'SOL', 1000, 1794500000, '2026-11-12T00', 100000e6)"
   ).bind("9".repeat(88), "sol-0", claimer).run();
-  await db.prepare("UPDATE donations SET eur_micros = 1 WHERE eur_micros IS NULL").run();
+  await priceDonations({ DB: db });
   result = await snapshot(db);
   assert.equal(result.recent[0].name, "Ada", "Claimed names label later donations.");
   assert.equal(result.top[0].name, "Ada");
@@ -258,8 +257,7 @@ try {
       return Response.json({ status: "1", result: [ethTx(1), ...Array.from({ length: 99 }, (_, i) =>
         ethTx(3 + i, "0x0000000000000000000000000000000000000001"))] });
     }
-    const timestamp = Date.parse(parsed.searchParams.get("start")) / 1000;
-    return Response.json([[timestamp, 99, 101, 100, 100, 10]]);
+    return Response.json({ price: "100", time: new Date().toISOString() });
   };
   await syncChain(db, "bitcoin");
   assert.equal((await db.prepare("SELECT caught_up FROM donation_chain_state WHERE chain = 'bitcoin'").first()).caught_up, 0);
@@ -285,19 +283,37 @@ try {
   assert.ok(result.recent.some(entry => entry.chain === "bitcoin"));
   assert.ok(result.top.some(entry => entry.chain === "bitcoin" && entry.name === "Bob"));
   assert.ok(result.top.some(entry => entry.chain === "ethereum" && entry.name === "Eve"));
-  const eurcRate = await db.prepare("SELECT eur FROM rates WHERE symbol = 'EURC'").first();
-  assert.equal(eurcRate.eur, 10000, "EURC uses the product of its USDC and USDC/EUR hourly prices.");
-  await db.prepare("UPDATE chain_donations SET eur_micros = NULL WHERE symbol = 'BTC'").run();
-  await db.prepare("DELETE FROM rates WHERE symbol = 'BTC'").run();
-  globalThis.fetch = async url => {
-    const timestamp = Date.parse(new URL(url).searchParams.get("start")) / 1000;
-    return Response.json([[timestamp, 99, 101, 100, 100, 0]]);
-  };
-  await assert.rejects(priceDonations({ DB: db }), /Historical market pricing is unavailable/);
+  const eurcRate = await db.prepare("SELECT eur FROM current_rates WHERE symbol = 'EURC'").first();
+  assert.equal(eurcRate.eur, 10000, "EURC uses the product of its USDC and USDC/EUR current prices.");
+  const oldRates = (await db.prepare("SELECT * FROM current_rates ORDER BY symbol").all()).results;
+  globalThis.fetch = async () => Response.json({ price: "0", time: new Date().toISOString() });
+  await assert.rejects(priceDonations({ DB: db }), /Current market pricing is unavailable/);
+  assert.deepEqual((await db.prepare("SELECT * FROM current_rates ORDER BY symbol").all()).results, oldRates,
+    "Invalid quotes cannot replace a valid price set.");
   assert.equal((await snapshot(db)).complete, false, "Missing market prices suppress the ranking.");
   globalThis.fetch = providerFetch;
   await priceDonations({ DB: db });
   assert.equal((await snapshot(db)).complete, true, "Pricing recovers after market data is available.");
+  await db.prepare("UPDATE current_rates SET quoted_at = unixepoch() - 901 WHERE symbol = 'BTC'").run();
+  result = await snapshot(db);
+  assert.equal(result.complete, false, "Stale prices cannot produce a current leaderboard.");
+  assert.equal(result.recent.find(entry => entry.chain === "bitcoin").eur_micros, null);
+  globalThis.fetch = async () => Response.json({ price: "100", time: new Date(Date.now() - 901000).toISOString() });
+  await assert.rejects(priceDonations({ DB: db }), /stale/);
+  globalThis.fetch = providerFetch;
+  await priceDonations({ DB: db });
+  await db.prepare("UPDATE chain_donations SET amount = 0.1 WHERE chain = 'bitcoin'").run();
+  result = await snapshot(db);
+  assert.equal(result.top[0].chain, "ethereum");
+  const btcBefore = result.recent.find(entry => entry.chain === "bitcoin").eur_micros;
+  globalThis.fetch = async url => Response.json({
+    price: new URL(url).pathname.includes("BTC-EUR") ? "10000" : "100", time: new Date().toISOString()
+  });
+  await priceDonations({ DB: db });
+  result = await snapshot(db);
+  assert.equal(result.top[0].chain, "bitcoin", "A 100x increase moves earlier small BTC donations above other donors.");
+  assert.equal(result.recent.find(entry => entry.chain === "bitcoin").eur_micros, btcBefore * 100);
+  globalThis.fetch = providerFetch;
   availableBitcoin = bitcoinHistory.slice(1);
   await syncChain(db, "bitcoin");
   await syncChain(db, "bitcoin");

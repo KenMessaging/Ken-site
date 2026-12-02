@@ -9,7 +9,7 @@
   <title>Support Ken — A little closer. A lot more private.</title>
   <link rel="icon" href="ken-logo.png" type="image/png">
   <link rel="stylesheet" href="styles.css?v=20261112">
-  <script src="site.js?v=20261203" defer></script>
+  <script src="site.js?v=20261204" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -25,7 +25,7 @@
     <form class="checkout-form" id="donation-preview" novalidate>
       <fieldset><legend>01. Choose an amount</legend><p class="hint">Choose a one-time contribution. Euro amounts are a guide for crypto donations; send the quantity you choose in your wallet. This form does not fetch a payment quote.</p><div class="plans">
         <label class="option"><input type="radio" name="amount" value="1"><span class="option-content"><strong>€1</strong></span></label>
-        <label class="option"><input type="radio" name="amount" value="8" checked><span class="option-content"><strong>€8</strong></span></label>
+        <label class="option"><input type="radio" name="amount" value="5" checked><span class="option-content"><strong>€5</strong></span></label>
         <label class="option"><input type="radio" name="amount" value="25"><span class="option-content"><strong>€25</strong></span></label>
         <label class="option"><input type="radio" name="amount" value="100"><span class="option-content"><strong>€100</strong></span></label>
         <label class="option"><input type="radio" name="amount" value="custom" aria-controls="custom-amount-field"><span class="option-content"><strong>Custom amount</strong></span></label>
@@ -72,7 +72,7 @@
     </form>
     <aside class="order-card" aria-label="Donation summary">
       <h2>A little help, at a glance.</h2>
-      <dl><div><dt>Contribution</dt><dd id="summary-plan">One-time donation</dd></div><div><dt>Payment option</dt><dd id="summary-method">SOL on Solana</dd></div><div class="total"><dt>Amount guide</dt><dd id="summary-price">€8.00 once</dd></div></dl>
+      <dl><div><dt>Contribution</dt><dd id="summary-plan">One-time donation</dd></div><div><dt>Payment option</dt><dd id="summary-method">SOL on Solana</dd></div><div class="total"><dt>Amount guide</dt><dd id="summary-price">€5.00 once</dd></div></dl>
       <p class="hint" id="summary-detail">Send any quantity you choose in your wallet. No automatic conversion or charge.</p>
       <button class="button" type="submit" form="donation-preview" id="donation-check" disabled>View donation address <span aria-hidden="true">↗</span></button>
       <p id="preview-status" class="hint" role="status" aria-live="polite"></p>
@@ -83,7 +83,7 @@
   <section id="donation-activity" data-endpoint="https://donations.kenmessaging.app/" aria-labelledby="donation-activity-heading">
     <h2 id="donation-activity-heading">People helping Ken grow.</h2>
     <p>Activity includes BTC on Bitcoin, USDC and EURC on Ethereum, and SOL, USDC and EURC on Solana. Bitcoin transfers with ambiguous inputs appear anonymously. XMR donations are not currently indexed or listed.</p>
-    <p class="hint">The top three are ranked by estimated EUR value per identifiable sending address and network, using historical prices near each donation's hour. Names are unverified; an input address does not necessarily identify a donor. Anonymous transfers and XMR are excluded from the ranking. Estimates are not amounts converted to euros. Bitcoin requires six confirmations, Ethereum 64 confirmations, and Solana finalized transactions. Swaps and unsupported program transfers are not included. Activity refreshes every minute; blockchain indexing runs every five minutes. Price data: <a href="https://www.coinbase.com/" rel="noreferrer">Coinbase</a>; EURC is estimated through USDC.</p>
+    <p class="hint">The top three are ranked by the current estimated EUR value of all donated crypto per identifiable sending address and network. Prices refresh every five minutes, so past donations rise or fall in value and can change the ranking, even if the donated crypto has since been spent. Names are unverified; an input address does not necessarily identify a donor. Anonymous transfers and XMR are excluded from the ranking. Estimates are not amounts converted to euros. Bitcoin requires six confirmations, Ethereum 64 confirmations, and Solana finalized transactions. Swaps and unsupported program transfers are not included. Activity refreshes every minute; blockchain indexing runs every five minutes. Prices older than 15 minutes are withheld. Price data: <a href="https://www.coinbase.com/" rel="noreferrer">Coinbase</a>; EURC is estimated through USDC.</p>
     <p id="donation-activity-status" role="status" aria-live="polite">Loading donation activity...</p>
     <noscript><p>Enable JavaScript to load public donation activity.</p></noscript>
     <div class="donation-lists">

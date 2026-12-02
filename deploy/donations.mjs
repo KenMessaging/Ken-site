@@ -166,49 +166,28 @@ export async function sync(env) {
 
 export async function priceDonations(env) {
   try {
-    const missing = await env.DB.prepare(
-      `SELECT symbol, rate_hour FROM (
-        SELECT symbol, rate_hour FROM donations WHERE eur_micros IS NULL
-        UNION SELECT symbol, rate_hour FROM chain_donations WHERE eur_micros IS NULL
-      ) ORDER BY rate_hour LIMIT 3`
-    ).all();
-    for (const { symbol, rate_hour: hour } of missing.results) {
-      let rate = await env.DB.prepare("SELECT eur FROM rates WHERE symbol = ? AND rate_hour = ?").bind(symbol, hour).first();
-      if (!rate) {
-        const timestamp = Date.parse(`${hour}:00:00Z`) / 1000;
-        const hourlyOpen = async pair => {
-          const url = new URL(`https://api.exchange.coinbase.com/products/${pair}/candles`);
-          url.search = new URLSearchParams({ granularity: "3600", start: new Date(timestamp * 1000).toISOString(),
-            end: new Date((timestamp + 3600) * 1000).toISOString() }).toString();
-          const data = await json(url);
-          const samples = Array.isArray(data) ? data.filter(sample => Array.isArray(sample) &&
-            sample.length >= 6 && sample[0] === timestamp && Number.isFinite(sample[3]) &&
-            sample[3] > 0 && Number.isFinite(sample[5]) && sample[5] > 0) : [];
-          if (samples.length !== 1) throw new Error("Historical market pricing is unavailable.");
-          return samples[0][3];
-        };
-        let eur;
-        if (symbol === "EURC") {
-          const [eurcUsdc, usdcEur] = await Promise.all([hourlyOpen("EURC-USDC"), hourlyOpen("USDC-EUR")]);
-          eur = eurcUsdc * usdcEur;
-        } else {
-          if (!["BTC", "SOL", "USDC"].includes(symbol)) throw new Error("Unsupported donation asset.");
-          eur = await hourlyOpen(`${symbol}-EUR`);
-        }
-        if (typeof eur !== "number" || !Number.isFinite(eur) || eur <= 0 || eur > 1e8) {
-          throw new Error("Historical EUR pricing is unavailable.");
-        }
-        await env.DB.prepare("INSERT OR IGNORE INTO rates (symbol, rate_hour, eur) VALUES (?, ?, ?)").bind(symbol, hour, eur).run();
-        rate = { eur };
-      }
-      await env.DB.prepare(
-        "UPDATE donations SET eur_micros = ROUND(amount * ? * 1000000) WHERE symbol = ? AND rate_hour = ? AND eur_micros IS NULL"
-      ).bind(rate.eur, symbol, hour).run();
-      await env.DB.prepare(
-        "UPDATE chain_donations SET eur_micros = ROUND(amount * ? * 1000000) WHERE symbol = ? AND rate_hour = ? AND eur_micros IS NULL"
-      ).bind(rate.eur, symbol, hour).run();
-    }
-    await env.DB.prepare("UPDATE donation_pricing_state SET error = NULL WHERE id = 1").run();
+    const now = Math.floor(Date.now() / 1000);
+    const quotes = await Promise.all(["BTC-EUR", "SOL-EUR", "USDC-EUR", "EURC-USDC"].map(async pair => {
+      const data = await json(`https://api.exchange.coinbase.com/products/${pair}/ticker?_=${now}`);
+      const price = typeof data.price === "string" && /^[0-9]+(?:\.[0-9]+)?$/.test(data.price) ? Number(data.price) : NaN;
+      const timestamp = typeof data.time === "string" ? Math.floor(Date.parse(data.time) / 1000) : NaN;
+      if (!Number.isFinite(price) || price <= 0 || price > 1e8 || !Number.isSafeInteger(timestamp) ||
+          timestamp < now - 900 || timestamp > now + 60) throw new Error("Current market pricing is unavailable or stale.");
+      return { price, timestamp };
+    }));
+    const rates = [
+      ["BTC", quotes[0].price, quotes[0].timestamp],
+      ["SOL", quotes[1].price, quotes[1].timestamp],
+      ["USDC", quotes[2].price, quotes[2].timestamp],
+      ["EURC", quotes[3].price * quotes[2].price, Math.min(quotes[3].timestamp, quotes[2].timestamp)]
+    ];
+    const statements = rates.map(([symbol, eur, timestamp]) => env.DB.prepare(
+      `INSERT INTO current_rates (symbol, eur, quoted_at, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (symbol) DO UPDATE SET eur = excluded.eur, quoted_at = excluded.quoted_at, updated_at = excluded.updated_at
+       WHERE excluded.updated_at >= current_rates.updated_at`
+    ).bind(symbol, eur, timestamp, now));
+    statements.push(env.DB.prepare("UPDATE donation_pricing_state SET error = NULL WHERE id = 1"));
+    await env.DB.batch(statements);
   } catch (error) {
     await env.DB.prepare("UPDATE donation_pricing_state SET error = ? WHERE id = 1")
       .bind("Donation pricing is delayed. Please try again later.").run();
@@ -217,21 +196,25 @@ export async function priceDonations(env) {
 }
 
 export async function snapshot(db) {
-  const all = `WITH all_donations AS (
+  const all = `WITH raw_donations AS (
     SELECT 'solana' AS chain, d.signature, d.transfer_index, d.sender, COALESCE(d.name, c.name) AS name,
-      d.symbol, d.amount, d.timestamp, d.eur_micros
+      d.symbol, d.amount, d.timestamp
     FROM donations d LEFT JOIN claims c ON c.sender = d.sender
     UNION ALL
     SELECT d.chain, d.signature, d.transfer_index, d.sender, c.name,
-      d.symbol, d.amount, d.timestamp, d.eur_micros
+      d.symbol, d.amount, d.timestamp
     FROM chain_donations d LEFT JOIN chain_claims c ON c.chain = d.chain AND c.sender = d.sender
+  ), all_donations AS (
+    SELECT d.*, CAST(ROUND(d.amount * r.eur * 1000000) AS INTEGER) AS eur_micros
+    FROM raw_donations d LEFT JOIN current_rates r ON r.symbol = d.symbol
+      AND r.quoted_at >= unixepoch() - 900 AND r.quoted_at <= unixepoch() + 60
+      AND r.updated_at >= unixepoch() - 900
   )`;
   const [states, chainStates, pricing, pendingRows, recent, totals] = await db.batch([
     db.prepare("SELECT updated_at, caught_up, error FROM sync_state WHERE id = 1"),
     db.prepare("SELECT chain, updated_at, caught_up, error FROM donation_chain_state ORDER BY chain"),
-    db.prepare("SELECT error FROM donation_pricing_state WHERE id = 1"),
-    db.prepare(`SELECT (SELECT COUNT(*) FROM donations WHERE eur_micros IS NULL) +
-      (SELECT COUNT(*) FROM chain_donations WHERE eur_micros IS NULL) AS count`),
+    db.prepare(`SELECT error, (SELECT MIN(quoted_at) FROM current_rates) AS updated_at FROM donation_pricing_state WHERE id = 1`),
+    db.prepare(`${all} SELECT COUNT(*) AS count FROM all_donations WHERE eur_micros IS NULL`),
     db.prepare(
       `${all} SELECT chain, signature, sender, name, symbol, amount, timestamp, eur_micros FROM all_donations
        ORDER BY timestamp DESC, chain, signature DESC, transfer_index DESC LIMIT 10`
@@ -252,7 +235,7 @@ export async function snapshot(db) {
   const times = chains.map(chain => chain.updated_at);
   const updatedAt = times.every(time => Number.isSafeInteger(time) && time > 0) ? Math.min(...times) : null;
   return { updatedAt, complete, error: chains.find(chain => chain.error)?.error ?? pricing.results[0]?.error ?? null,
-    chains,
+    chains, pricesUpdatedAt: pricing.results[0]?.updated_at ?? null,
     pendingPrices: pending.count, recent: recent.results, top: complete ? totals.results : [] };
 }
 

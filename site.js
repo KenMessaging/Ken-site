@@ -229,6 +229,7 @@ if (activity) {
       const data = await response.json();
       if (!Array.isArray(data.recent) || data.recent.length > 10 || !Array.isArray(data.top) || data.top.length > 3 ||
           typeof data.complete !== "boolean" || !Number.isSafeInteger(data.pendingPrices) || data.pendingPrices < 0 ||
+          (data.pricesUpdatedAt !== null && (!Number.isSafeInteger(data.pricesUpdatedAt) || data.pricesUpdatedAt <= 0)) ||
           (data.updatedAt !== null && (!Number.isSafeInteger(data.updatedAt) || data.updatedAt <= 0)) ||
           (data.error !== null && typeof data.error !== "string") ||
           !Array.isArray(data.chains) || data.chains.length !== 3 ||
@@ -246,7 +247,8 @@ if (activity) {
       render(top, data.complete ? data.top : [], false);
       const stale = data.updatedAt === null || Date.now() - data.updatedAt * 1000 > 15 * 60000 ||
         data.updatedAt * 1000 - Date.now() > 60000;
-      const updated = data.updatedAt ? ` Last indexed ${new Date(data.updatedAt * 1000).toLocaleString()}.` : "";
+      const updated = (data.updatedAt ? ` Last indexed ${new Date(data.updatedAt * 1000).toLocaleString()}.` : "") +
+        (data.pricesUpdatedAt ? ` Market prices as of ${new Date(data.pricesUpdatedAt * 1000).toLocaleString()}.` : "");
       status.textContent = data.error || stale
         ? `Donation activity is delayed or not yet available.${updated} Please check again later.`
         : !data.complete
