@@ -137,7 +137,7 @@ try {
   const finalPage = [transaction(100)];
   let historyRequests = 0;
   let priceRequests = 0;
-  globalThis.fetch = async url => {
+  globalThis.fetch = async (url, options) => {
     const parsed = new URL(url);
     if (parsed.hostname === "api.helius.xyz") {
       assert.equal(parsed.searchParams.get("token-accounts"), "balanceChanged");
@@ -149,6 +149,7 @@ try {
         after === finalPage.at(-1).signature ? [] : firstPage);
     }
     priceRequests++;
+    assert.match(options.headers["User-Agent"], /^Ken-Donations\//);
     return Response.json({ price: "100", time: new Date().toISOString() });
   };
   await sync({ DB: db, HELIUS_API_KEY: "test-only" });
