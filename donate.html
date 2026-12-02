@@ -34,12 +34,12 @@
       <section>
         <label class="field-label" for="donation-name">Public donation name (optional)</label>
         <input id="donation-name" type="text" maxlength="40" autocomplete="off" aria-describedby="donation-name-help">
-        <label class="field-label" for="donation-sender">Solana address you will send from</label>
+        <label class="field-label" for="donation-sender">Crypto address you will send from</label>
         <input id="donation-sender" type="text" maxlength="44" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="donation-name-help">
-        <p class="hint" id="donation-name-help">Save your name with the address you send from, before or after donating. Your name then appears next to donations from that address. Each address can only be named once. Without a name, your sending address is shown. Names are public and not verified. Do not include private information.</p>
+        <p class="hint" id="donation-name-help">Name registration currently supports Solana addresses only. Each address can only be named once. Names are public and not verified. Do not include private information.</p>
         <button class="button small" id="save-donation-name" type="button" hidden>Save name</button>
         <p class="hint" id="donation-name-status" role="status" aria-live="polite"></p>
-        <p class="hint">If your wallet supports memos, you can add this instead: <code id="donation-memo">Ken donation</code></p>
+        <p class="hint">For Solana donations, if your wallet supports memos, you can add this instead: <code id="donation-memo">Ken donation</code></p>
         <button class="button small" id="copy-donation-memo" type="button" hidden>Copy memo</button>
         <p class="hint" id="donation-memo-status" role="status" aria-live="polite"></p>
       </section>
