@@ -113,6 +113,24 @@ try {
     await syncChain(db, "ethereum");
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM donation_chain_state WHERE caught_up = 1").first()).n, 2);
     await db.prepare("DELETE FROM chain_donations").run();
+    const timestamp = Math.floor(Date.now() / 3600000) * 3600 - 3600;
+    const hour = new Date(timestamp * 1000).toISOString().slice(0, 13);
+    for (const [chain, symbol] of [["bitcoin", "BTC"], ["ethereum", "USDC"], ["ethereum", "EURC"]]) {
+      await db.prepare(`INSERT INTO chain_donations
+        (chain, signature, transfer_index, sender, symbol, amount, timestamp, rate_hour, generation)
+        VALUES (?, ?, '0', 'sender', ?, 1, ?, ?, 'test')`).bind(chain, symbol, symbol, timestamp, hour).run();
+    }
+    await db.prepare(`INSERT INTO donations (signature, transfer_index, sender, symbol, amount, timestamp, rate_hour)
+      VALUES ('test', '0', 'sender', 'SOL', 1, ?, ?)`).bind(timestamp, hour).run();
+    await priceDonations({ DB: db });
+    await priceDonations({ DB: db });
+    assert.equal((await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM chain_donations WHERE eur_micros IS NULL) +
+      (SELECT COUNT(*) FROM donations WHERE eur_micros IS NULL) AS n`).first()).n, 0,
+    "Live market data prices all supported assets.");
+    await db.prepare("DELETE FROM chain_donations").run();
+    await db.prepare("DELETE FROM donations").run();
+    await db.prepare("DELETE FROM rates").run();
   }
   await db.prepare("UPDATE donation_chain_state SET caught_up = 1, updated_at = 1794400000").run();
   const firstPage = Array.from({ length: 100 }, (_, index) => transaction(index));
@@ -131,8 +149,8 @@ try {
         after === finalPage.at(-1).signature ? [] : firstPage);
     }
     priceRequests++;
-    const timestamp = Number(parsed.searchParams.get("from")) + 3600;
-    return Response.json({ prices: [[timestamp * 1000, 100]] });
+    const timestamp = Date.parse(parsed.searchParams.get("start")) / 1000;
+    return Response.json([[timestamp, 99, 101, 100, 100, 10]]);
   };
   await sync({ DB: db, HELIUS_API_KEY: "test-only" });
   await priceDonations({ DB: db });
@@ -240,8 +258,8 @@ try {
       return Response.json({ status: "1", result: [ethTx(1), ...Array.from({ length: 99 }, (_, i) =>
         ethTx(3 + i, "0x0000000000000000000000000000000000000001"))] });
     }
-    const timestamp = Number(parsed.searchParams.get("from")) + 3600;
-    return Response.json({ prices: [[timestamp * 1000, 100]] });
+    const timestamp = Date.parse(parsed.searchParams.get("start")) / 1000;
+    return Response.json([[timestamp, 99, 101, 100, 100, 10]]);
   };
   await syncChain(db, "bitcoin");
   assert.equal((await db.prepare("SELECT caught_up FROM donation_chain_state WHERE chain = 'bitcoin'").first()).caught_up, 0);
@@ -267,6 +285,19 @@ try {
   assert.ok(result.recent.some(entry => entry.chain === "bitcoin"));
   assert.ok(result.top.some(entry => entry.chain === "bitcoin" && entry.name === "Bob"));
   assert.ok(result.top.some(entry => entry.chain === "ethereum" && entry.name === "Eve"));
+  const eurcRate = await db.prepare("SELECT eur FROM rates WHERE symbol = 'EURC'").first();
+  assert.equal(eurcRate.eur, 10000, "EURC uses the product of its USDC and USDC/EUR hourly prices.");
+  await db.prepare("UPDATE chain_donations SET eur_micros = NULL WHERE symbol = 'BTC'").run();
+  await db.prepare("DELETE FROM rates WHERE symbol = 'BTC'").run();
+  globalThis.fetch = async url => {
+    const timestamp = Date.parse(new URL(url).searchParams.get("start")) / 1000;
+    return Response.json([[timestamp, 99, 101, 100, 100, 0]]);
+  };
+  await assert.rejects(priceDonations({ DB: db }), /Historical market pricing is unavailable/);
+  assert.equal((await snapshot(db)).complete, false, "Missing market prices suppress the ranking.");
+  globalThis.fetch = providerFetch;
+  await priceDonations({ DB: db });
+  assert.equal((await snapshot(db)).complete, true, "Pricing recovers after market data is available.");
   availableBitcoin = bitcoinHistory.slice(1);
   await syncChain(db, "bitcoin");
   await syncChain(db, "bitcoin");

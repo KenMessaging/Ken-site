@@ -2,10 +2,10 @@ import { chainWallets, syncChain, validBitcoinAddress } from "./donation-chains.
 
 export const wallet = "DgJaATgLHHX9joG2mdwj2qthT4yxN49DXKCqBoKhFLDU";
 export const assets = {
-  BTC: { coin: "bitcoin", decimals: 8 },
-  SOL: { coin: "solana", decimals: 9 },
-  USDC: { coin: "usd-coin", decimals: 6, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
-  EURC: { coin: "euro-coin", decimals: 6, mint: "HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr" }
+  BTC: { decimals: 8 },
+  SOL: { decimals: 9 },
+  USDC: { decimals: 6, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+  EURC: { decimals: 6, mint: "HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr" }
 };
 const memoPrograms = new Set(["MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr", "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo"]);
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -176,16 +176,25 @@ export async function priceDonations(env) {
       let rate = await env.DB.prepare("SELECT eur FROM rates WHERE symbol = ? AND rate_hour = ?").bind(symbol, hour).first();
       if (!rate) {
         const timestamp = Date.parse(`${hour}:00:00Z`) / 1000;
-        const base = env.COINGECKO_PRO_API_KEY ? "https://pro-api.coingecko.com" : "https://api.coingecko.com";
-        const data = await json(
-          `${base}/api/v3/coins/${assets[symbol].coin}/market_chart/range?vs_currency=eur&from=${timestamp - 3600}&to=${timestamp + 3600}`,
-          env.COINGECKO_PRO_API_KEY ? { "x-cg-pro-api-key": env.COINGECKO_PRO_API_KEY } :
-            env.COINGECKO_API_KEY ? { "x-cg-demo-api-key": env.COINGECKO_API_KEY } : {});
-        const samples = Array.isArray(data.prices) ? data.prices.filter(sample =>
-          Array.isArray(sample) && sample.length === 2 && Number.isFinite(sample[0]) &&
-          Math.abs(sample[0] / 1000 - timestamp) <= 3600) : [];
-        samples.sort((a, b) => Math.abs(a[0] / 1000 - timestamp) - Math.abs(b[0] / 1000 - timestamp));
-        const eur = samples[0]?.[1];
+        const hourlyOpen = async pair => {
+          const url = new URL(`https://api.exchange.coinbase.com/products/${pair}/candles`);
+          url.search = new URLSearchParams({ granularity: "3600", start: new Date(timestamp * 1000).toISOString(),
+            end: new Date((timestamp + 3600) * 1000).toISOString() }).toString();
+          const data = await json(url);
+          const samples = Array.isArray(data) ? data.filter(sample => Array.isArray(sample) &&
+            sample.length >= 6 && sample[0] === timestamp && Number.isFinite(sample[3]) &&
+            sample[3] > 0 && Number.isFinite(sample[5]) && sample[5] > 0) : [];
+          if (samples.length !== 1) throw new Error("Historical market pricing is unavailable.");
+          return samples[0][3];
+        };
+        let eur;
+        if (symbol === "EURC") {
+          const [eurcUsdc, usdcEur] = await Promise.all([hourlyOpen("EURC-USDC"), hourlyOpen("USDC-EUR")]);
+          eur = eurcUsdc * usdcEur;
+        } else {
+          if (!["BTC", "SOL", "USDC"].includes(symbol)) throw new Error("Unsupported donation asset.");
+          eur = await hourlyOpen(`${symbol}-EUR`);
+        }
         if (typeof eur !== "number" || !Number.isFinite(eur) || eur <= 0 || eur > 1e8) {
           throw new Error("Historical EUR pricing is unavailable.");
         }
