@@ -115,9 +115,11 @@ em{font-style:normal}
 .feature-functions-preview{padding-top:100px}
 .metadata-note{grid-column:1/-1;margin:-4px 0 0;padding:18px 20px;border:1px solid var(--line);border-radius:18px;color:var(--muted);font-size:13px}
 .feature-route{grid-column:1/-1;min-height:0}
+.feature-mesh{grid-column:1/-1;min-height:0;background:linear-gradient(135deg,#F2E3E8,#E5EFEB)}
 .send-route-demo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:24px}
 .send-route-demo button{border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:12px;font:inherit;font-size:12px}
-.route-showcase{grid-column:1/-1;display:grid;grid-template-columns:minmax(260px,560px);justify-content:center;gap:18px;margin-top:28px;padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:24px}
+.route-showcase{grid-column:1/-1;display:grid;justify-content:center;margin-top:28px;padding:28px;background:var(--surface);border:1px solid var(--line);border-radius:24px}
+.route-showcase figure{margin:0;max-width:900px}.route-showcase img{display:block;border-radius:20px}.route-showcase figcaption{text-align:center;color:var(--muted);font-size:12px;padding-top:12px}
 .route-menu{display:grid;gap:6px;padding:16px;background:#21161c;color:#fff;border-radius:18px;box-shadow:0 14px 35px #2A1A1D25}
 .route-menu strong{font-size:13px;padding:0 10px 7px}
 .route-menu span{padding:10px 12px;border-radius:10px;background:#ffffff18;font-size:13px}
@@ -135,6 +137,9 @@ em{font-style:normal}
 .news-body{max-width:760px;margin-top:55px;font-size:17px}
 .news-body h2{font-size:34px;margin-top:48px}
 .news-body p,.news-body li{color:var(--muted);line-height:1.9}
+.safety-page{max-width:900px;padding-block:82px 100px}
+.safety-card{padding:clamp(28px,6vw,68px);border:1px solid var(--line);border-radius:30px;background:var(--surface)}
+.safety-card h2{font-size:32px;margin-top:36px}.safety-card p,.safety-card li{color:var(--muted);line-height:1.9}
 @media(max-width:760px){.route-showcase{grid-template-columns:1fr}.route-message{justify-self:end}}
 .function-gallery-preview{grid-template-columns:repeat(6,minmax(0,1fr))}
 .function-gallery figure{margin:0}
