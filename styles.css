@@ -113,6 +113,7 @@ em{font-style:normal}
 .function-gallery-wide{grid-template-columns:repeat(2,minmax(0,1fr))}
 .function-gallery-two{grid-template-columns:repeat(2,minmax(0,220px))}
 .feature-functions-preview{padding-top:100px}
+.metadata-note{grid-column:1/-1;margin:-4px 0 0;padding:18px 20px;border:1px solid var(--line);border-radius:18px;color:var(--muted);font-size:13px}
 .function-gallery-preview{grid-template-columns:repeat(6,minmax(0,1fr))}
 .function-gallery figure{margin:0}
 .function-gallery img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:22px;background:#fff;box-shadow:0 16px 40px #2A1A1D14}
