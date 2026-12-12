@@ -134,6 +134,7 @@ em{font-style:normal}
 .news-heading h1{font-size:clamp(48px,7vw,82px)}
 .news-logos{display:flex;align-items:center;gap:22px;margin:38px 0}
 .news-logos img{border-radius:22px;object-fit:contain}
+.news-logos .testflight-logo{display:block;aspect-ratio:1;background:#fff}
 .news-logos>span{font-size:28px;color:var(--muted)}
 .news-body{max-width:760px;margin-top:55px;font-size:17px}
 .news-body h2{font-size:34px;margin-top:48px}
@@ -168,6 +169,11 @@ em{font-style:normal}
 .ken-plus-support{display:grid;grid-template-columns:1fr .75fr;gap:80px;align-items:center}
 .support-note{padding:38px}
 .support-note .text-link{margin-top:20px}
+.payment-hero + .notice{margin-bottom:42px}
+.payment-hero + .notice + .checkout-grid{margin-top:8px}
+.real-app-preview{padding:34px 42px;overflow:hidden}
+.real-app-preview img{display:block;width:min(100%,410px);height:auto;border-radius:42px;box-shadow:0 28px 55px #4A1A3026;transform:rotate(2deg)}
+@media(max-width:760px){.real-app-preview{padding:28px}.real-app-preview img{width:min(100%,350px);border-radius:34px}}
 @media(max-width:900px){.function-section,.function-route-section{grid-template-columns:1fr;gap:28px;padding:55px 0}.function-copy{position:static}.route-showcase{justify-self:start}.function-gallery-wide{grid-template-columns:repeat(2,minmax(0,1fr))}.ken-plus-hero,.ken-plus-support{grid-template-columns:1fr;gap:38px}.ken-plus-hero{padding-block:60px}.ken-plus-gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.ken-plus-section,.ken-plus-apps{padding-block:65px}.ken-plus-benefits{grid-template-columns:1fr}.ken-plus-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.checkout-form{gap:34px}}
 @media(max-width:560px){.functions-page{padding-top:42px}.function-gallery,.function-gallery-wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.function-gallery-two{grid-template-columns:repeat(2,minmax(0,1fr))}.function-gallery figure:last-child:nth-child(odd){grid-column:1/-1;width:calc(50% - 6px);justify-self:center}.function-gallery img{border-radius:16px}}
