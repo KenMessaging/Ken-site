@@ -124,6 +124,17 @@ em{font-style:normal}
 .route-menu .selected{background:#8E1B3A;color:#fff}
 .route-message{justify-self:end;min-width:210px;padding:14px 18px;background:#8E1B3A;color:#fff;border-radius:18px 18px 4px 18px;font-size:14px}
 .route-message small{display:block;margin-top:8px;font-size:10px;color:#fff;opacity:.8}
+.news-page{max-width:1050px;padding-block:82px 100px}
+.news-post{padding:clamp(28px,6vw,72px);background:var(--surface);border:1px solid var(--line);border-radius:32px}
+.news-heading{max-width:820px}
+.news-heading h1{font-size:clamp(48px,7vw,82px)}
+.news-logos{display:flex;align-items:center;gap:22px;margin:38px 0}
+.news-logos img{border-radius:22px}
+.news-logos>span{font-size:28px;color:var(--muted)}
+.testflight-mark{display:grid;place-items:center;width:92px;height:92px;border-radius:24px;background:#1688D7;color:#fff;font-size:48px}
+.news-body{max-width:760px;margin-top:55px;font-size:17px}
+.news-body h2{font-size:34px;margin-top:48px}
+.news-body p,.news-body li{color:var(--muted);line-height:1.9}
 @media(max-width:760px){.route-showcase{grid-template-columns:1fr}.route-message{justify-self:end}}
 .function-gallery-preview{grid-template-columns:repeat(6,minmax(0,1fr))}
 .function-gallery figure{margin:0}
