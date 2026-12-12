@@ -112,6 +112,8 @@ em{font-style:normal}
 .function-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
 .function-gallery-wide{grid-template-columns:repeat(2,minmax(0,1fr))}
 .function-gallery-two{grid-template-columns:repeat(2,minmax(0,220px))}
+.feature-functions-preview{padding-top:100px}
+.function-gallery-preview{grid-template-columns:repeat(6,minmax(0,1fr))}
 .function-gallery figure{margin:0}
 .function-gallery img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:22px;background:#fff;box-shadow:0 16px 40px #2A1A1D14}
 .function-gallery figcaption{font-size:12px;color:var(--muted);font-weight:600;text-align:center;padding:12px 6px}
