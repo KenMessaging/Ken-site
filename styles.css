@@ -116,6 +116,11 @@ em{font-style:normal}
 .metadata-note{grid-column:1/-1;margin:-4px 0 0;padding:18px 20px;border:1px solid var(--line);border-radius:18px;color:var(--muted);font-size:13px}
 .feature-route{grid-column:1/-1;min-height:0}
 .feature-mesh{grid-column:1/-1;min-height:0;background:linear-gradient(135deg,#F2E3E8,#E5EFEB)}
+.feature-mesh h2{font-size:clamp(28px,4.6vw,48px);line-height:1.15;overflow-wrap:break-word}
+.feature-mesh p,.feature-mesh li{font-size:16px;line-height:1.75}
+.feature-mesh ul{padding-left:22px}
+:root[data-theme=dark] .feature-mesh{background:linear-gradient(135deg,#38232E,#203B35)}
+@media(prefers-color-scheme:dark){:root:not([data-theme]) .feature-mesh{background:linear-gradient(135deg,#38232E,#203B35)}}
 .send-route-demo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:24px}
 .send-route-demo button{border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);padding:12px;font:inherit;font-size:12px}
 .function-route-section{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.6fr);gap:72px;align-items:center;padding:56px 0;border-top:1px solid var(--line)}

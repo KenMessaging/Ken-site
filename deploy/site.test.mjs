@@ -18,4 +18,9 @@ const functions = await read("functions.html");
 for (const [, screenshot] of functions.matchAll(/<img src="(screenshots\/[^"]+)"/g)) {
   await read(screenshot);
 }
+const news = await read("news.html");
+const iconURL = new URL(news.match(/class="testflight-logo" src="([^"]+)"/)[1]);
+assert.equal(iconURL.origin, "https://kenmessaging.app");
+const icon = await readFile(new URL(`..${iconURL.pathname}`, import.meta.url));
+assert.deepEqual([...icon.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
 console.log("Shared layout and indexable canonical pages verified.");

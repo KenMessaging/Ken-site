@@ -5,7 +5,7 @@ const homePages = {
 const publicPaths = new Set([
   "/index.html", "/features.html", "/register.html", "/news.html", "/ken-plus.html",
   "/donate.html", "/legal.html", "/styles.css", "/site.js", "/ken-logo.png",
-  "/sol-donation-qr.svg", "/robots.txt", "/sitemap.xml"
+  "/sol-donation-qr.svg", "/robots.txt", "/sitemap.xml", "/testflight-app-icon.png"
 ]);
 
 export default {

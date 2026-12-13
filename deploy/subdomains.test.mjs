@@ -18,4 +18,7 @@ assert.equal((await worker.fetch(new Request("https://news.kenmessaging.app/", {
 assert.equal((await worker.fetch(new Request("https://unknown.kenmessaging.app/"))).status, 404);
 await worker.fetch(new Request("https://register.kenmessaging.app/site.js?v=20261109"));
 assert.equal(requests.at(-1).url, "https://kenmessaging.app/site.js?v=20261109");
+const icon = await worker.fetch(new Request("https://news.kenmessaging.app/testflight-app-icon.png?v=20261213"));
+assert.equal(icon.status, 200);
+assert.equal(requests.at(-1).url, "https://kenmessaging.app/testflight-app-icon.png?v=20261213");
 console.log("Subdomain routing and credential isolation checks passed.");
