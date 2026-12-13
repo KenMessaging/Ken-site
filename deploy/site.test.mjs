@@ -16,7 +16,7 @@ for (const [, location] of (await read("sitemap.xml")).matchAll(/<loc>(.*?)<\/lo
 }
 const functions = await read("functions.html");
 for (const [, screenshot] of functions.matchAll(/<img src="(screenshots\/[^"]+)"/g)) {
-  await read(screenshot);
+  await read(screenshot.split("?")[0]);
 }
 const news = await read("news.html");
 const iconURL = new URL(news.match(/class="testflight-logo" src="([^"]+)"/)[1]);
